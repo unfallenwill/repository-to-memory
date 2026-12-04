@@ -6,6 +6,28 @@
 
 收录标准只有一条：这条信息能否帮助未来的维护者识别一个“看似合理、却会破坏既有约束”的改动。
 
+## 快速开始
+
+1. 安装技能（需要 Node.js 22.20+）：
+
+   ```bash
+   npx skills add -g unfallenwill/repository-to-memory -a claude-code
+   ```
+
+   `-g` 安装到用户级目录，所有项目可用；`-a claude-code` 指定安装给 Claude Code。仓库中只有一个技能 `repository-to-memory`，命令会自动选中。交互环境按提示确认安装方式即可；脚本或 CI 中可加 `-y` 跳过确认。
+
+2. 重新打开 Claude Code 会话，让技能被发现。
+
+3. 在目标 Git 仓库中运行：
+
+   ```text
+   /repository-to-memory
+   ```
+
+   目标仓库至少有一个提交；要提炼的改动需要先提交，未提交的工作区改动不会作为证据。
+
+首次运行 `scripts/r2m` 会从 GitHub Releases 下载当前平台的 `r2m`，校验 SHA-256 后缓存。不需要 Rust 工具链。
+
 ## 一条记忆包含什么
 
 - **适用范围**：哪些文件、符号受这条约束影响；
@@ -18,26 +40,55 @@
 
 ## 安装
 
-技能目录必须自包含：`SKILL.md`、`Cargo.toml`、`src/`、`scripts/`、`references/` 都要在。把整个目录复制或克隆到个人技能目录或项目技能目录即可，不需要预先编译。
+### 全局安装（推荐）
 
-个人安装（所有项目可用）：
+需要 Node.js 22.20+ 和网络访问 GitHub：
 
 ```bash
-git clone https://github.com/unfallenwill/repository-to-memory.git ~/.claude/skills/repository-to-memory
+npx skills add -g unfallenwill/repository-to-memory -a claude-code
+```
+
+`skills` 会克隆仓库，把技能安装到 Claude Code 的全局技能目录 `~/.claude/skills/repository-to-memory`（安装时可选择复制或符号链接），所有项目可用。本仓库只有一个技能，安装器会自动选中；如果提示选择安装方式，按默认确认即可。非交互环境（脚本、CI）可加 `-y` 跳过确认：
+
+```bash
+npx skills add -g unfallenwill/repository-to-memory -a claude-code -y
+```
+
+安装后可以验证包装脚本能否启动：
+
+```bash
 ~/.claude/skills/repository-to-memory/scripts/r2m --version
 ```
 
-项目安装（随项目共享）：
+首次运行会下载二进制。安装或升级后重新打开 Claude Code 会话，让技能被发现。
+
+### 项目安装
+
+去掉 `-g`，把技能装进当前项目：
 
 ```bash
-git clone https://github.com/unfallenwill/repository-to-memory.git .claude/skills/repository-to-memory
-.claude/skills/repository-to-memory/scripts/r2m --version
+npx skills add unfallenwill/repository-to-memory -a claude-code
 ```
 
-第一次运行 `scripts/r2m` 会从 GitHub Releases 下载与当前平台匹配的 `r2m`，校验 SHA-256 后缓存到用户缓存目录；之后直接使用缓存。用户机器不需要 Rust 工具链。安装后重新打开 Claude Code 会话，让技能被发现。
+技能写入 `.claude/skills/repository-to-memory`，可随项目提交、与团队共享。项目安装会生成 `skills-lock.json`，建议一并提交；其他人克隆项目后运行 `npx skills install` 即可按锁文件恢复技能。
+
+### 手动安装（没有 Node.js）
+
+技能目录是自包含的，把仓库克隆到技能目录即可，不需要预先编译：
+
+```bash
+# 全局安装
+git clone https://github.com/unfallenwill/repository-to-memory.git ~/.claude/skills/repository-to-memory
+
+# 项目安装
+git clone https://github.com/unfallenwill/repository-to-memory.git .claude/skills/repository-to-memory
+```
+
+手动安装不需要 Node.js。无论用哪种方式安装，完成后重新打开 Claude Code 会话。
 
 ## 环境要求
 
+- 安装：Node.js 22.20+ 仅 `npx skills` 安装器需要；手动 `git clone` 不需要 Node.js。`npx skills add` 需要访问 GitHub。
 - Claude Code（技能运行在当前会话中）；
 - 首次下载需要 `curl` 或 `wget`、`tar`（Windows 的 zip 资产还需要 `unzip`）和 `sha256sum` 或 `shasum`，并能访问 GitHub Releases 或可用的 `R2M_RELEASE_BASE_URL` 镜像；
 - 目标仓库是 Git 仓库，且至少有一个提交；运行验收样例还需要 Git 命令行；
@@ -113,7 +164,11 @@ git clone https://github.com/unfallenwill/repository-to-memory.git .claude/skill
 - 全局浏览读 `.claude/repository-to-memory/memory/index.md`；按路径查询可用：
 
 ```bash
+# 全局安装
 ~/.claude/skills/repository-to-memory/scripts/r2m lookup src/pipeline.py
+
+# 项目安装
+.claude/skills/repository-to-memory/scripts/r2m lookup src/pipeline.py
 ```
 
 - 读取时注意理由依据：**已记录**是材料里写明的原因；**推断**不是团队声明，引用时要说明。**待复核**的条目在引用前先核实；**已替代**和**已停用**的条目不再进入现行建议。
