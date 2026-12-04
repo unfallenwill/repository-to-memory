@@ -68,12 +68,12 @@ jobs:
             archive: tar.gz
             cross: true
           - target: x86_64-apple-darwin
-            os: macos-14
+            os: macos-latest
             asset: r2m_darwin_x86_64.tar.gz
             archive: tar.gz
             cross: false
           - target: aarch64-apple-darwin
-            os: macos-14
+            os: macos-latest
             asset: r2m_darwin_aarch64.tar.gz
             archive: tar.gz
             cross: false
@@ -97,6 +97,9 @@ jobs:
         if: matrix.cross
         with:
           tool: cross
+      - name: Install QEMU user emulation
+        if: matrix.cross
+        run: sudo apt-get update && sudo apt-get install -y qemu-user-static
       - name: Build (native)
         if: matrix.cross == false
         run: cargo build --release --locked --target ${{ matrix.target }}
@@ -108,7 +111,7 @@ jobs:
         run: ./target/${{ matrix.target }}/release/r2m --version
       - name: Smoke test (cross)
         if: matrix.cross
-        run: cross run --release --locked --target ${{ matrix.target }} -- --version
+        run: qemu-aarch64-static target/${{ matrix.target }}/release/r2m --version
       - name: Smoke test (Windows)
         if: matrix.archive == 'zip'
         shell: pwsh
