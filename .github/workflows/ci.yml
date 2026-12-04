@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Unit and integration tests
+        run: cargo test --locked
+      - name: Distribution bootstrap tests
+        run: bash scripts/test-distribution.sh
+      - name: Build release binary
+        run: bash scripts/build.sh
+      - name: Acceptance scenarios
+        run: bash examples/acceptance/run.sh

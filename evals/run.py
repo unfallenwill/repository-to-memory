@@ -341,7 +341,7 @@ def main() -> int:
     args = ap.parse_args()
 
     if not R2M.exists():
-        print(f"missing {R2M}; run scripts/install.sh first", file=sys.stderr)
+        print(f"missing {R2M}; run scripts/build.sh first", file=sys.stderr)
         return 2
     ids = [int(x) for x in args.evals.split(",") if x.strip()]
     configs = [c for c in args.configs.split(",") if c.strip()]

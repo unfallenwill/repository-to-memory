@@ -20,7 +20,7 @@ allowed-tools: Bash("${CLAUDE_SKILL_DIR}/scripts/r2m" *), Read, Grep, Glob, Writ
 "${CLAUDE_SKILL_DIR}/scripts/r2m" <子命令> [参数]
 ```
 
-若提示找不到 `r2m`，说明尚未构建：请用户按 README 运行 `"${CLAUDE_SKILL_DIR}/scripts/install.sh"`，然后重试。不要自行调用 cargo，也不要手写 git 命令代替工具。
+若提示找不到 `r2m`，说明自动安装失败。包装脚本首次运行会从 GitHub Releases 下载与当前平台匹配的 `r2m`，校验 SHA-256 后缓存；之后直接使用缓存，不需要用户安装 Rust 或 cargo。下载失败时把安装器的错误报告给用户并停止，不要让用户安装 Rust 工具链，也不要自行运行 `cargo`、`curl` 或 `wget` 代替工具。开发者可以用 `"${CLAUDE_SKILL_DIR}/scripts/build.sh"` 构建 `bin/r2m`，或用 `R2M_BIN` 指定已有二进制。
 
 ## 1. 计算计划
 

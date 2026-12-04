@@ -25,15 +25,20 @@ repository-to-memory/
 ├── Cargo.toml  Cargo.lock       # crate r2m
 ├── src/  tests/                 # Rust 源码与测试
 ├── scripts/
-│   ├── install.sh               # cargo build --release → bin/r2m
-│   └── r2m                      # 包装脚本：R2M_BIN → bin/r2m → PATH
-├── bin/r2m                      # 构建产物（.gitignore）
+│   ├── build.sh                 # 开发者：cargo build --release → bin/r2m
+│   ├── install.sh               # 下载匹配平台的 Release 到用户缓存
+│   ├── test-distribution.sh     # 本地模拟 Releases，验证下载、校验与缓存
+│   └── r2m                      # 包装脚本：R2M_BIN → bin/r2m → 缓存（自动下载）
+├── .github/workflows/           # ci.yml、release.yml
+├── bin/r2m                      # 开发构建产物（.gitignore）
 ├── references/                  # 技能按需加载的参考文档
 │   ├── extraction.md            # 提炼标准：收录判断、事实与推断、证据要求
 │   ├── entries-schema.md        # plan.json / entries.json 字段说明
 │   └── memory-format.md         # 记忆文件、索引、rules 的格式（会话只读）
 ├── docs/
 │   ├── repository-to-memory-v1-任务书.md
+│   ├── repository-to-memory-v1-分发任务书.md
+│   ├── RELEASE.md               # 发布步骤
 │   └── DESIGN.md                # 本文
 ├── examples/
 │   ├── sample-repo/             # 可复现的 Git 验收样例（生成脚本）
@@ -42,8 +47,9 @@ repository-to-memory/
 ```
 
 安装方式：把整个目录复制或克隆到 `~/.claude/skills/repository-to-memory`
-（个人）或 `<项目>/.claude/skills/repository-to-memory`（项目），然后运行
-`scripts/install.sh`。技能目录必须自包含，Rust 源码就在其中。
+（个人）或 `<项目>/.claude/skills/repository-to-memory`（项目）即可。首次运行
+`scripts/r2m` 会从 GitHub Releases 下载匹配平台的预编译二进制到用户缓存，不需要
+Rust 工具链。技能目录必须自包含，Rust 源码留在其中供开发使用。
 
 ### 1.2 目标仓库（工具写入的全部内容）
 
@@ -768,3 +774,62 @@ build.sh <DIR> advance                             # 在已有仓库上追加下
 - 面向用户的文案与注释用中文，标识符用英文。
 - 单元测试之外要有集成测试：用 git2 在临时目录造仓库，覆盖
   `no-change`、纯改名、非纯改名、取代、引用缺失自动待复核、四种故障注入、引用校验失败。
+
+## 9. 二进制分发
+
+技能通过 GitHub Releases 分发预编译的 `r2m`，用户机器不需要 Rust 工具链。
+`scripts/r2m` 是唯一入口，按 `R2M_BIN` → 技能目录 `bin/r2m`（开发构建）→ 用户缓存
+解析；缓存缺失时调用 `scripts/install.sh` 下载并安装。
+
+### 9.1 资产
+
+| 目标 | 资产 |
+|---|---|
+| `x86_64-unknown-linux-musl` | `r2m_linux_x86_64.tar.gz` |
+| `aarch64-unknown-linux-musl` | `r2m_linux_aarch64.tar.gz` |
+| `x86_64-apple-darwin` | `r2m_darwin_x86_64.tar.gz` |
+| `aarch64-apple-darwin` | `r2m_darwin_aarch64.tar.gz` |
+| `x86_64-pc-windows-msvc` | `r2m_windows_x86_64.zip` |
+
+tar 包根部是 `r2m`，Windows zip 根部是 `r2m.exe`。每次发布附 `checksums.txt`
+（`sha256sum` 格式：`<hex>  <asset>`）。Linux 使用 musl 静态链接，避免用户机器的
+glibc 版本差异。
+
+### 9.2 缓存与版本
+
+- 缓存根：`R2M_CACHE_DIR`，否则 `${XDG_CACHE_HOME:-$HOME/.cache}/repository-to-memory`；
+  都不可用时明确报错，不落到共享的 `/tmp`。
+- 按版本隔离：`<root>/<version>/r2m`（Windows 为 `r2m.exe`）与
+  `<root>/<version>/.complete`；`.complete` 存在才视为安装完成。
+- `DEFAULT_VERSION` 内嵌在 `scripts/r2m` 与 `scripts/install.sh`，必须与 `Cargo.toml`
+  版本一致；`R2M_VERSION` 可覆盖，接受 `0.1.0` 与 `v0.1.0` 两种写法，只允许
+  `[0-9A-Za-z._-]`，且不能是 `.` 或 `..`。
+- 下载与解压先写缓存根下的临时目录，校验通过后原子 `mv` 到版本目录，最后写
+  `.complete`；中断或校验失败不会留下可执行半成品。
+- 发布 tag 必须与 `Cargo.toml` 及脚本内 `DEFAULT_VERSION` 一致；已发布的 tag 与资产
+  不可移动，修复用新的 patch 版本。
+
+### 9.3 环境变量
+
+| 变量 | 作用 |
+|---|---|
+| `R2M_BIN` | 指定已有二进制，设置后不下载 |
+| `R2M_VERSION` | 选择 Release 版本，默认 `v0.1.0` |
+| `R2M_CACHE_DIR` | 缓存根目录 |
+| `R2M_RELEASE_BASE_URL` | 镜像或测试服务器地址，默认官方 GitHub Releases |
+| `R2M_NO_DOWNLOAD` | 设为 `1` 时禁止下载；缓存缺失直接报错 |
+
+### 9.4 失败模式
+
+平台或架构不支持、缺少 `curl`/`wget`、缺少 SHA-256 工具、下载失败、
+`checksums.txt` 中没有对应资产、校验不匹配、`R2M_NO_DOWNLOAD=1` 且缓存缺失，
+都以中文错误写到 stderr 并非零退出；不执行未校验的二进制，不回退到 cargo 构建。
+安装器的进度和结果只写 stderr，stdout 留给 `r2m` 本身，避免污染 `plan` /
+`apply --format json` 的输出。
+
+### 9.5 安全边界
+
+默认从 `https://github.com/unfallenwill/repository-to-memory/releases/download`
+下载；`R2M_RELEASE_BASE_URL` 可指向镜像，属于用户信任的输入。校验和来自同一个
+Release，能防传输损坏和误放，不防 Release 本身被篡改。不做代码签名和公证。
+Windows 通过 Git Bash 使用同一 POSIX 启动器。

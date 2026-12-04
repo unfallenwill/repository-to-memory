@@ -1,20 +1,100 @@
-#!/usr/bin/env bash
+#!/usr/bin/env sh
 #
-# r2m 包装脚本：优先使用 R2M_BIN，其次使用技能目录的 bin/r2m，最后查 PATH。
-set -euo pipefail
+# r2m 包装脚本：R2M_BIN → 开发构建 bin/r2m → 用户缓存（缺失时自动下载）。
+set -eu
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-SKILL_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+SKILL_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
+DEFAULT_VERSION="v0.1.0"
 
-if [[ -n "${R2M_BIN:-}" ]]; then
-  exec "$R2M_BIN" "$@"
+err() {
+  printf 'r2m: %s\n' "$*" >&2
+}
+
+normalize_version() {
+  _version=$1
+  case "$_version" in
+    v*) ;;
+    *) _version="v$_version" ;;
+  esac
+  case "$_version" in
+    v|v.|v..)
+      err "版本号无效：$1"
+      exit 2
+      ;;
+  esac
+  case "$_version" in
+    *[!0-9A-Za-z._-]*)
+      err "版本号只能包含字母、数字、点、下划线和连字符：$1"
+      exit 2
+      ;;
+  esac
+  printf '%s\n' "$_version"
+}
+
+cache_root() {
+  if [ -n "${R2M_CACHE_DIR:-}" ]; then
+    printf '%s\n' "$R2M_CACHE_DIR"
+  elif [ -n "${XDG_CACHE_HOME:-}" ]; then
+    printf '%s\n' "$XDG_CACHE_HOME/repository-to-memory"
+  elif [ -n "${HOME:-}" ]; then
+    printf '%s\n' "$HOME/.cache/repository-to-memory"
+  else
+    return 1
+  fi
+}
+
+if [ -n "${R2M_BIN:-}" ]; then
+  if [ -x "$R2M_BIN" ]; then
+    exec "$R2M_BIN" "$@"
+  fi
+  err "R2M_BIN 指定的文件不存在或不可执行：$R2M_BIN"
+  exit 2
 fi
-if [[ -x "$SKILL_DIR/bin/r2m" ]]; then
+
+if [ -x "$SKILL_DIR/bin/r2m" ]; then
   exec "$SKILL_DIR/bin/r2m" "$@"
 fi
-if command -v r2m >/dev/null 2>&1; then
-  exec r2m "$@"
+
+VERSION=$(normalize_version "${R2M_VERSION:-$DEFAULT_VERSION}")
+
+if ! CACHE_ROOT=$(cache_root); then
+  err "无法确定缓存目录：请设置 R2M_CACHE_DIR、XDG_CACHE_HOME 或 HOME。"
+  exit 2
+fi
+VERSION_DIR="$CACHE_ROOT/$VERSION"
+
+cached_bin() {
+  if [ -x "$VERSION_DIR/r2m" ] && [ -f "$VERSION_DIR/.complete" ]; then
+    printf '%s\n' "$VERSION_DIR/r2m"
+    return 0
+  fi
+  if [ -x "$VERSION_DIR/r2m.exe" ] && [ -f "$VERSION_DIR/.complete" ]; then
+    printf '%s\n' "$VERSION_DIR/r2m.exe"
+    return 0
+  fi
+  return 1
+}
+
+if BIN=$(cached_bin); then
+  exec "$BIN" "$@"
 fi
 
-echo "r2m: 找不到可执行文件。请先运行 scripts/install.sh，或设置 R2M_BIN。" >&2
+INSTALL_SH="$SCRIPT_DIR/install.sh"
+if [ ! -f "$INSTALL_SH" ]; then
+  err "找不到安装脚本：$INSTALL_SH"
+  exit 2
+fi
+
+# 安装器只把进度写到 stderr，stdout 留给 r2m 本身。
+if ! R2M_CACHE_DIR="$CACHE_ROOT" sh "$INSTALL_SH" "$VERSION"; then
+  err "自动下载 r2m $VERSION 失败。请检查网络，或设置 R2M_RELEASE_BASE_URL 指向镜像；完全离线时可把对应版本的 r2m 放到 $VERSION_DIR/ 并创建 .complete。"
+  exit 2
+fi
+
+if BIN=$(cached_bin); then
+  exec "$BIN" "$@"
+fi
+
+err "安装后仍未找到 $VERSION 的可执行文件：$VERSION_DIR"
 exit 2

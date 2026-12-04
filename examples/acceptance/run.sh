@@ -114,7 +114,7 @@ def find_r2m():
             return os.path.abspath(env_bin)
         sys.stderr.write(
             "run.sh: R2M_BIN 指向的文件不存在或不可执行：%s\n"
-            "先运行 scripts/install.sh 构建 bin/r2m，或用 R2M_BIN 指定路径。\n"
+            "先运行 scripts/build.sh 构建 bin/r2m，或用 R2M_BIN 指定路径。\n"
             % env_bin
         )
         sys.exit(2)
@@ -127,7 +127,7 @@ def find_r2m():
     sys.stderr.write(
         "run.sh: 找不到 r2m 可执行文件。\n"
         "已查找：%s、PATH。\n"
-        "先运行 scripts/install.sh 构建 bin/r2m，或用 R2M_BIN 指定路径。\n" % candidate
+        "先运行 scripts/build.sh 构建 bin/r2m，或用 R2M_BIN 指定路径。\n" % candidate
     )
     sys.exit(2)
 

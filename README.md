@@ -18,35 +18,42 @@
 
 ## 安装
 
-技能目录必须自包含：`SKILL.md`、`Cargo.toml`、`src/`、`scripts/`、`references/` 都要在。把整个目录复制或克隆到个人技能目录或项目技能目录，然后运行安装脚本。
+技能目录必须自包含：`SKILL.md`、`Cargo.toml`、`src/`、`scripts/`、`references/` 都要在。把整个目录复制或克隆到个人技能目录或项目技能目录即可，不需要预先编译。
 
 个人安装（所有项目可用）：
 
 ```bash
-mkdir -p ~/.claude/skills/repository-to-memory
-cp -R /path/to/repository-to-memory/. ~/.claude/skills/repository-to-memory/
-~/.claude/skills/repository-to-memory/scripts/install.sh
+git clone https://github.com/unfallenwill/repository-to-memory.git ~/.claude/skills/repository-to-memory
+~/.claude/skills/repository-to-memory/scripts/r2m --version
 ```
 
 项目安装（随项目共享）：
 
 ```bash
-mkdir -p .claude/skills/repository-to-memory
-cp -R /path/to/repository-to-memory/. .claude/skills/repository-to-memory/
-.claude/skills/repository-to-memory/scripts/install.sh
+git clone https://github.com/unfallenwill/repository-to-memory.git .claude/skills/repository-to-memory
+.claude/skills/repository-to-memory/scripts/r2m --version
 ```
 
-`scripts/install.sh` 执行 `cargo build --release`，把二进制放到 `bin/r2m`。安装后重新打开 Claude Code 会话，让技能被发现。
+第一次运行 `scripts/r2m` 会从 GitHub Releases 下载与当前平台匹配的 `r2m`，校验 SHA-256 后缓存到用户缓存目录；之后直接使用缓存。用户机器不需要 Rust 工具链。安装后重新打开 Claude Code 会话，让技能被发现。
 
 ## 环境要求
 
 - Claude Code（技能运行在当前会话中）；
-- Rust 工具链（`cargo`），用于首次构建；首次构建需要能获取 crate 依赖；
+- 首次下载需要 `curl` 或 `wget`、`tar`（Windows 的 zip 资产还需要 `unzip`）和 `sha256sum` 或 `shasum`，并能访问 GitHub Releases 或可用的 `R2M_RELEASE_BASE_URL` 镜像；
 - 目标仓库是 Git 仓库，且至少有一个提交；运行验收样例还需要 Git 命令行；
-- Bash，用于 `scripts/install.sh` 和 `scripts/r2m` 包装脚本；
-- Python 3 仅在运行验收样例的测试时需要。
+- Bash，用于 `scripts/r2m` 和 `scripts/install.sh`；Windows 上通过 Git Bash 使用同一脚本；
+- Rust 工具链仅在从源码开发或运行完整测试时需要；
+- Python 3 仅在运行验收样例和分发测试时需要。
 
-运行时工具只读取本地仓库，不访问网络。`scripts/r2m` 依次查找 `R2M_BIN` 环境变量、`bin/r2m`、`PATH` 中的 `r2m`；已有预编译二进制时可以用 `R2M_BIN=/path/to/r2m` 指定。下文用 `r2m` 代指这个包装脚本。
+`scripts/r2m` 是唯一工具入口。它依次查找 `R2M_BIN` 环境变量、技能目录的 `bin/r2m`（开发者构建）、用户缓存中的对应版本；缓存缺失时自动下载。已有预编译二进制时可以用 `R2M_BIN=/path/to/r2m` 指定，设置后不会下载。下文用 `r2m` 代指这个包装脚本。
+
+## 二进制分发与缓存
+
+- 缓存位置：`R2M_CACHE_DIR`，否则 `${XDG_CACHE_HOME:-$HOME/.cache}/repository-to-memory/<version>/`。删除该目录即可强制重新下载。
+- `R2M_VERSION`：选择 Release 版本，默认是技能内置的 `v0.1.0`。升级技能后如果内置版本变化，会自动下载新版本，旧版本缓存保留。
+- `R2M_RELEASE_BASE_URL`：镜像或代理地址，默认 `https://github.com/unfallenwill/repository-to-memory/releases/download`。
+- `R2M_NO_DOWNLOAD=1`：禁止下载；缓存缺失时直接报错。离线环境可以先在联网机器上运行 `scripts/install.sh`，把缓存目录复制到目标机器，再设置 `R2M_CACHE_DIR` 指向它。
+- 下载的资产必须通过 `checksums.txt` 的 SHA-256 校验才会被执行。校验失败、平台不支持或网络失败都会报错并停止，不会退回源码编译。
 
 ## 在目标仓库使用
 
@@ -144,23 +151,28 @@ cd /tmp/r2m-sample
 python3 -m unittest discover -s tests
 ```
 
-先运行 `scripts/install.sh` 构建工具，然后可以在样例仓库中启动 Claude Code 并执行 `/repository-to-memory`，观察首次提炼、再次运行无变更、改名和取代四个阶段。
+先运行 `scripts/build.sh` 构建开发版工具（或让首次运行自动下载 Release），然后可以在样例仓库中启动 Claude Code 并执行 `/repository-to-memory`，观察首次提炼、再次运行无变更、改名和取代四个阶段。
 
 `examples/acceptance/` 提供验收脚本与 fixture，覆盖任务书的四个场景：新会话识别通知顺序约束、同一输入连续运行、改名与决策取代、中断后重试。中断场景通过 `R2M_FAULT=stage|commit-point|roll-forward|baseline` 在四个崩溃点注入故障，重试后与未中断的运行比较。构建好工具后运行 `examples/acceptance/run.sh`；默认跑确定性场景，加 `--with-claude` 再跑需要 Claude Code 的评审场景。脚本会自行创建临时样例并断言预期结果。用 `R2M_BIN=/path/to/r2m` 指定二进制，`KEEP=1` 保留临时目录便于排查。
 
 ## 开发
 
 ```bash
-cargo build            # 调试构建
-cargo test             # 单元测试与集成测试
-scripts/install.sh     # release 构建，产物到 bin/r2m
+cargo build                    # 调试构建
+cargo test                     # 单元测试与集成测试
+scripts/build.sh               # release 构建，产物到 bin/r2m
+scripts/test-distribution.sh   # 用本地 HTTP 服务验证下载、校验与缓存
 ```
 
 集成测试用 `git2` 在临时目录造仓库，覆盖无变更、纯改名、非纯改名、取代、引用缺失自动待复核、故障注入和引用校验失败。验收脚本在 `examples/acceptance/`，样例生成器在 `examples/sample-repo/`。
 
+发布预编译二进制、打 tag 和创建 Release 的完整步骤见 `docs/RELEASE.md`；这些动作需要维护者授权。
+
 ## 已知限制
 
 - 仅支持 Claude Code 技能体系；语义提炼依赖当前会话，工具本身不调用任何模型。
+- 首次使用需要联网下载 `r2m`；离线安装和镜像配置见「二进制分发与缓存」。
+- 预编译资产目前覆盖 Linux x86_64/aarch64、macOS x86_64/arm64、Windows x86_64（Git Bash）；其他平台需要从源码构建。
 - 只处理已提交快照。工作区有未提交改动时会告警，这些改动不进入记忆。
 - 非 UTF-8 路径会被跳过并告警。
 - 首次运行大型仓库需要分单元处理：未覆盖文件超过约 150 个或 400 KB 时，技能按 `uncovered.work_units` 逐个 `--scope` 运行；每个单元单独 `plan → 提炼 → apply`。

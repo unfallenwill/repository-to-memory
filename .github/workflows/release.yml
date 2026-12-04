@@ -1,0 +1,169 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  validate:
+    name: validate version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check version consistency
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          if [ -z "$version" ]; then
+            echo "::error::无法从 Cargo.toml 读取版本"
+            exit 1
+          fi
+          if ! grep -Fq "DEFAULT_VERSION=\"v$version\"" scripts/r2m; then
+            echo "::error::scripts/r2m 的 DEFAULT_VERSION 与 Cargo.toml（$version）不一致"
+            exit 1
+          fi
+          if ! grep -Fq "DEFAULT_VERSION=\"v$version\"" scripts/install.sh; then
+            echo "::error::scripts/install.sh 的 DEFAULT_VERSION 与 Cargo.toml（$version）不一致"
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag="${GITHUB_REF_NAME#v}"
+            if [ "$tag" != "$version" ]; then
+              echo "::error::tag $tag 与 Cargo.toml 版本 $version 不一致"
+              exit 1
+            fi
+          fi
+
+  build:
+    name: build ${{ matrix.target }}
+    needs: validate
+    runs-on: ${{ matrix.os }}
+    env:
+      # musl-tools 只装 musl-gcc；cc-rs 默认会找带目标前缀的编译器，这里只改 C 依赖的编译器。
+      # 不要设置 CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc：
+      # Debian 的 musl-gcc 会产出依赖 /lib/ld-musl-x86_64.so.1 的动态二进制，运行时段错误。
+      # 让 rustc 使用自带的默认链接器，Rust 的 musl 目标会产出可移植的 static-pie。
+      CC_x86_64_unknown_linux_musl: musl-gcc
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+            asset: r2m_linux_x86_64.tar.gz
+            archive: tar.gz
+            cross: false
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-latest
+            asset: r2m_linux_aarch64.tar.gz
+            archive: tar.gz
+            cross: true
+          - target: x86_64-apple-darwin
+            os: macos-14
+            asset: r2m_darwin_x86_64.tar.gz
+            archive: tar.gz
+            cross: false
+          - target: aarch64-apple-darwin
+            os: macos-14
+            asset: r2m_darwin_aarch64.tar.gz
+            archive: tar.gz
+            cross: false
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            asset: r2m_windows_x86_64.zip
+            archive: zip
+            cross: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: Install musl tools
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - uses: taiki-e/install-action@v2
+        if: matrix.cross
+        with:
+          tool: cross
+      - name: Build (native)
+        if: matrix.cross == false
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Build (cross)
+        if: matrix.cross
+        run: cross build --release --locked --target ${{ matrix.target }}
+      - name: Smoke test (native Unix)
+        if: matrix.archive == 'tar.gz' && matrix.cross == false && matrix.target != 'x86_64-apple-darwin'
+        run: ./target/${{ matrix.target }}/release/r2m --version
+      - name: Smoke test (cross)
+        if: matrix.cross
+        run: cross run --release --locked --target ${{ matrix.target }} -- --version
+      - name: Smoke test (Windows)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: .\target\${{ matrix.target }}\release\r2m.exe --version
+      - name: Check macOS x86_64 architecture
+        if: matrix.target == 'x86_64-apple-darwin'
+        run: file target/${{ matrix.target }}/release/r2m | grep -q "x86_64"
+      - name: Package (tar.gz)
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp "target/${{ matrix.target }}/release/r2m" dist/r2m
+          chmod +x dist/r2m
+          tar -czf "dist/${{ matrix.asset }}" -C dist r2m
+      - name: Package (zip)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path "target/${{ matrix.target }}/release/r2m.exe" -DestinationPath "dist/${{ matrix.asset }}" -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    name: publish release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Generate checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          count=$(find . -maxdepth 1 -type f | wc -l)
+          if [ "$count" -ne 5 ]; then
+            echo "::error::期望 5 个资产，实际 $count 个"
+            ls -la
+            exit 1
+          fi
+          sha256sum r2m_* > checksums.txt
+          cat checksums.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          fail_on_unmatched_files: true
+          generate_release_notes: true
