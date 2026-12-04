@@ -130,6 +130,19 @@ macOS 分别在 Intel / Apple Silicon 上验证对应资产。
 
 ## 8. 当前状态
 
+### v0.2.0（2026-12-04）
+
+`v0.2.0` 已发布，新增 `r2m apply --dry-run`：https://github.com/unfallenwill/repository-to-memory/releases/tag/v0.2.0
+
+| 项 | 状态 |
+|---|---|
+| Release workflow 构建矩阵（5 平台） | 全部通过 |
+| 发布资产校验 | 5 个资产 + `checksums.txt`，`sha256sum -c` 通过 |
+| Linux x86_64 资产实际运行 | `r2m 0.2.0`，`apply --help` 含 `--dry-run` |
+| 现有测试 | `cargo test --locked` 45 个通过（新增 `tests/dry_run.rs` 6 个） |
+
+### v0.1.0（2026-12-04）
+
 `v0.1.0` 已于 2026-12-04 发布：https://github.com/unfallenwill/repository-to-memory/releases/tag/v0.1.0
 
 | 项 | 状态 |
