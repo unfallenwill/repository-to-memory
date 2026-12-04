@@ -296,6 +296,10 @@ pub fn apply(root: &Path) -> RunResult {
     run(root, &["--format", "json", "apply"])
 }
 
+pub fn apply_dry_run(root: &Path) -> RunResult {
+    run(root, &["--format", "json", "apply", "--dry-run"])
+}
+
 pub fn apply_ok(root: &Path) -> Value {
     let result = apply(root);
     result.assert_success("apply");

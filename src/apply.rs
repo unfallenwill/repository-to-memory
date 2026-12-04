@@ -8,7 +8,9 @@ use crate::memory::{
 };
 use crate::model::*;
 use crate::repo::{Repo, input_file_path, recompute_planned_extra_inputs};
-use crate::transaction::{NewCommit, acquire_work_lock, commit, recover_if_present};
+use crate::transaction::{
+    NewCommit, acquire_work_lock, check_managed_layout, commit, commit_file, recover_if_present,
+};
 use crate::util::{
     PathGlobs, char_len, is_managed_path, is_safe_repo_path, norm_ws, parse_line_range,
     read_to_string_optional, short_sha, symbol_found,
@@ -18,6 +20,7 @@ pub struct ApplyOptions {
     pub repo: Option<PathBuf>,
     pub entries: Option<PathBuf>,
     pub plan: Option<PathBuf>,
+    pub dry_run: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -32,8 +35,26 @@ struct Prepared {
 
 pub fn run_apply(opts: ApplyOptions) -> Result<ApplyOutput> {
     let repo = Repo::open(opts.repo.as_deref())?;
-    let _lock = acquire_work_lock(&repo.root)?;
-    let recovered = recover_if_present(&repo)?;
+    if opts.dry_run {
+        // 试运行不取锁，但仍执行只读的受管路径检查，保持与真正 apply 相同的拒绝行为。
+        check_managed_layout(&repo.root)?;
+        if commit_file(&repo.root).exists() {
+            return Err(Error::usage(
+                "存在未完成的提交（work/commit.json）；请先运行 `r2m recover` 或 `r2m apply` 完成恢复，然后重新运行 `r2m plan` 并重试。",
+            ));
+        }
+    }
+    // 试运行必须零写入：不取锁（会创建 work/lock），也不前滚或清理 staging。
+    let _lock = if opts.dry_run {
+        None
+    } else {
+        Some(acquire_work_lock(&repo.root)?)
+    };
+    let recovered = if opts.dry_run {
+        None
+    } else {
+        recover_if_present(&repo)?
+    };
 
     let plan_path = resolve_from_root(&repo.root, opts.plan.as_ref(), WORK_DIR, "plan.json");
     let entries_path =
@@ -92,7 +113,7 @@ pub fn run_apply(opts: ApplyOptions) -> Result<ApplyOutput> {
         }
         let total_untouched = docs_for_count.len();
         return Ok(ApplyOutput {
-            status: "no-op".to_string(),
+            status: if opts.dry_run { "dry-run" } else { "no-op" }.to_string(),
             baseline: BaselineChange {
                 from: current_baseline
                     .as_ref()
@@ -453,7 +474,7 @@ pub fn run_apply(opts: ApplyOptions) -> Result<ApplyOutput> {
         .count();
     let writes_total = memory_files_written + memory_files_deleted + derived_files_written;
     let output = ApplyOutput {
-        status: "committed".to_string(),
+        status: if opts.dry_run { "dry-run" } else { "committed" }.to_string(),
         baseline: BaselineChange {
             from: current_baseline
                 .as_ref()
@@ -473,6 +494,10 @@ pub fn run_apply(opts: ApplyOptions) -> Result<ApplyOutput> {
         untouched_memories,
         recovered: recovered.clone(),
     };
+
+    if opts.dry_run {
+        return Ok(output);
+    }
 
     let summary = serde_json::to_value(&output)?;
     commit(

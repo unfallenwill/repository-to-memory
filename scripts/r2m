@@ -5,7 +5,7 @@ set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 SKILL_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
-DEFAULT_VERSION="v0.1.0"
+DEFAULT_VERSION="v0.2.0"
 
 err() {
   printf 'r2m: %s\n' "$*" >&2

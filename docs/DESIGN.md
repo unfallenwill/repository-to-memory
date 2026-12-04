@@ -456,7 +456,7 @@ entries 里即使提供也会被覆盖。
 | 命令 | 作用 |
 |---|---|
 | `r2m plan [--scope GLOB]… [--extra FILE]… [--review-pending] [--out FILE] [上限参数]` | 计算增量，写 `plan.json`、`diff.patch`、`history.jsonl`，打印摘要 |
-| `r2m apply [--entries FILE] [--plan FILE]` | 校验并提交 `entries.json`，成功后推进基线 |
+| `r2m apply [--entries FILE] [--plan FILE] [--dry-run]` | 校验并提交 `entries.json`，成功后推进基线；加 `--dry-run` 时只校验并报告将写入的内容，不写文件、不推进基线（§5.6） |
 | `r2m status` | 基线、HEAD、现行记忆数、待处理项、是否有中断的提交、工作区是否脏 |
 | `r2m lookup PATH…` | 列出 `scope` 匹配任一路径的现行/待复核记忆 |
 | `r2m dump` | 输出全部记忆（含已替代/已停用）的完整 frontmatter |
@@ -569,8 +569,8 @@ rules 与 `baseline.json`；内容没有变化的派生文件不写。
 
 ### 5.1 校验（任何一项失败则整体拒绝，不写任何文件，退出码 1）
 
-1. 启动时先取 `WORK_DIR/lock` 排他锁（§3），前滚存在的 `commit.json`，再读
-   `plan.json` 与 `entries.json`。
+1. 正常 `apply` 启动时先取 `WORK_DIR/lock` 排他锁（§3），前滚存在的 `commit.json`，再读
+   `plan.json` 与 `entries.json`。`--dry-run` 不取锁、不前滚，见 §5.6。
 2. 计划未过期：`plan.head == HEAD`；`plan.baseline` 的
    `head`/`next_id`/`covered`/`extra_inputs` 与当前 `baseline.json` 一致（无基线时为 null；
    基线是未来 schema 时按 §2.5 处理）；`plan.extra_inputs` 与当前重新计算的补充材料一致；
@@ -627,7 +627,7 @@ rules 与 `baseline.json`；内容没有变化的派生文件不写。
 
 目标是：一次运行要么完整生效，要么完全不生效；重试从上次成功基线重新开始。
 
-0. 取得 `WORK_DIR/lock` 排他锁；在取锁前与取锁后都用 `symlink_metadata` 逐级检查
+0. 正常 `apply` 取得 `WORK_DIR/lock` 排他锁；在取锁前与取锁后都用 `symlink_metadata` 逐级检查
    `.claude`、`.claude/rules`、`.claude/repository-to-memory` 及其 `memory`、`work`、
    `inputs`、`staging` 子目录。任一级是符号链接即以退出码 2 拒绝，确保写入与删除不会
    穿过受管目录落到仓库之外。
@@ -663,7 +663,7 @@ rules 与 `baseline.json`；内容没有变化的派生文件不写。
 
 ### 5.5 并发与锁
 
-- `WORK_DIR/lock` 是唯一的互斥点。所有子命令（`plan`、`apply`、`status`、`lookup`、
+- `WORK_DIR/lock` 是唯一的互斥点。除 `apply --dry-run` 外，所有子命令（`plan`、`apply`、`status`、`lookup`、
   `dump`、`verify`、`recover`）启动时都取排他锁，并持有到进程结束；实现用非阻塞
   `try_lock_exclusive` + 轮询，默认 30 秒超时（`R2M_LOCK_TIMEOUT_MS` 可覆盖），超时
   以退出码 2 报"另一个 r2m 进程正在运行"。
@@ -674,6 +674,20 @@ rules 与 `baseline.json`；内容没有变化的派生文件不写。
 - 受管目录的符号链接检查在取锁前与取锁后各做一次（§5.3 第 0 步）。取锁前检查是必要的：
   锁文件位于 `WORK_DIR`，若 `work/` 本身是符号链接，直接取锁会在仓库外创建锁文件。
   锁文件受 `.gitignore` 的 `*` 忽略。
+
+### 5.6 试运行（`apply --dry-run`）
+
+`r2m apply --dry-run` 走与 `apply` 相同的加载与校验流程（§5.1、§5.2），在写
+`commit.json` 之前返回，用于提交前检查计划与条目。
+
+- 不取 `WORK_DIR/lock`，不前滚或清理 `commit.json` / `staging`，不写任何记忆、索引、
+  rules 或 `baseline.json`；输出中的 `recovered` 恒为 `null`。仍执行与 `apply` 相同的
+  受管目录符号链接检查（§3），读取计划前就拒绝经符号链接访问受管路径。
+- 若 `WORK_DIR/commit.json` 存在，直接以退出码 2 拒绝，提示先运行 `r2m recover` 或
+  `r2m apply` 完成恢复，然后重新 `r2m plan`，避免在中断状态下给出不可靠的预览。
+- 校验通过时 `status: "dry-run"`，`writes` 表示“将写入”的计数；校验失败与 `apply`
+  相同，整体拒绝并以退出码 1 结束。
+- 因为不取锁，dry-run 是只读的 advisory 检查，不能替代并发场景下的锁与提交协议。
 
 ## 6. 提炼语义（技能侧）
 
@@ -814,7 +828,7 @@ glibc 版本差异。
 | 变量 | 作用 |
 |---|---|
 | `R2M_BIN` | 指定已有二进制，设置后不下载 |
-| `R2M_VERSION` | 选择 Release 版本，默认 `v0.1.0` |
+| `R2M_VERSION` | 选择 Release 版本，默认 `v0.2.0` |
 | `R2M_CACHE_DIR` | 缓存根目录 |
 | `R2M_RELEASE_BASE_URL` | 镜像或测试服务器地址，默认官方 GitHub Releases |
 | `R2M_NO_DOWNLOAD` | 设为 `1` 时禁止下载；缓存缺失直接报错 |

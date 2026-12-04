@@ -71,6 +71,8 @@ allowed-tools: Bash("${CLAUDE_SKILL_DIR}/scripts/r2m" *), Read, Grep, Glob, Writ
 "${CLAUDE_SKILL_DIR}/scripts/r2m" apply --format json
 ```
 
+提交前可先运行同一命令加 `--dry-run` 自查；它不写文件、不推进基线，存在未完成提交时会拒绝。校验通过后再运行上面的 `apply`。
+
 `apply` 是唯一写入入口，JSON 输出用于第 5 步报告：
 
 - 校验失败时按错误信息修改 `entries.json` 后重试。任何一项校验失败都不会写入文件。

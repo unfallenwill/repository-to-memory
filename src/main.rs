@@ -94,6 +94,10 @@ enum Commands {
         /// plan.json 路径（默认 work/plan.json）
         #[arg(long, value_name = "FILE")]
         plan: Option<PathBuf>,
+
+        /// 只校验并报告将写入的内容，不写文件、不推进基线
+        #[arg(long)]
+        dry_run: bool,
     },
 
     /// 显示基线、HEAD、记忆数、中断提交与工作区状态
@@ -212,11 +216,16 @@ fn run(cli: Cli) -> std::result::Result<ExitCode, Error> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Commands::Apply { entries, plan } => {
+        Commands::Apply {
+            entries,
+            plan,
+            dry_run,
+        } => {
             let output = apply::run_apply(ApplyOptions {
                 repo: cli.repo,
                 entries,
                 plan,
+                dry_run,
             })?;
             match cli.format {
                 OutputFormat::Json => {
@@ -386,7 +395,12 @@ fn apply_text(output: &ApplyOutput) -> String {
         out.push_str("提炼条目数 0，记忆写入数 0，写入 0 个文件。\n");
         return out;
     }
-    out.push_str("提交状态：已提交（committed）\n");
+    let dry_run = output.status == "dry-run";
+    out.push_str(if dry_run {
+        "提交状态：试运行（dry-run，未写入任何文件）\n"
+    } else {
+        "提交状态：已提交（committed）\n"
+    });
     out.push_str(&format!(
         "基线：{} → {}\n",
         output
@@ -407,16 +421,29 @@ fn apply_text(output: &ApplyOutput) -> String {
         output.entries.superseded,
         output.entries.retired
     ));
-    out.push_str(&format!(
-        "记忆写入数：{}（写入 {}，删除 {}）\n",
-        output.writes.memory_files_written + output.writes.memory_files_deleted,
-        output.writes.memory_files_written,
-        output.writes.memory_files_deleted
-    ));
-    out.push_str(&format!(
-        "派生文件写入：{}；总写入：{} 个文件\n",
-        output.writes.derived_files_written, output.writes.total
-    ));
+    if dry_run {
+        out.push_str(&format!(
+            "将写入记忆文件：{}（新建/改写 {}，删除 {}）\n",
+            output.writes.memory_files_written + output.writes.memory_files_deleted,
+            output.writes.memory_files_written,
+            output.writes.memory_files_deleted
+        ));
+        out.push_str(&format!(
+            "将写入派生文件：{}；合计：{} 个文件\n",
+            output.writes.derived_files_written, output.writes.total
+        ));
+    } else {
+        out.push_str(&format!(
+            "记忆写入数：{}（写入 {}，删除 {}）\n",
+            output.writes.memory_files_written + output.writes.memory_files_deleted,
+            output.writes.memory_files_written,
+            output.writes.memory_files_deleted
+        ));
+        out.push_str(&format!(
+            "派生文件写入：{}；总写入：{} 个文件\n",
+            output.writes.derived_files_written, output.writes.total
+        ));
+    }
     out.push_str(&format!("未触及记忆：{} 条\n", output.untouched_memories));
     if !output.mechanical_renames.is_empty() {
         out.push_str("自动改名：\n");

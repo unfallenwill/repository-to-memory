@@ -1,6 +1,6 @@
 [package]
 name = "r2m"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "repository-to-memory 的确定性工具"
 license = "MIT"

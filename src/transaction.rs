@@ -35,7 +35,8 @@ impl Drop for WorkLock {
 }
 
 /// 取锁之前与取锁之后都要检查受管目录，防止通过符号链接写到仓库之外。
-fn check_managed_layout(repo_root: &Path) -> Result<()> {
+/// 不取锁的只读命令（`apply --dry-run`）直接调用它，保持与写入路径相同的拒绝行为。
+pub fn check_managed_layout(repo_root: &Path) -> Result<()> {
     const DIRS: &[&str] = &[
         ".claude",
         RULES_DIR,

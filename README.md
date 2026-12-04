@@ -101,7 +101,7 @@ git clone https://github.com/unfallenwill/repository-to-memory.git .claude/skill
 ## 二进制分发与缓存
 
 - 缓存位置：`R2M_CACHE_DIR`，否则 `${XDG_CACHE_HOME:-$HOME/.cache}/repository-to-memory/<version>/`。删除该目录即可强制重新下载。
-- `R2M_VERSION`：选择 Release 版本，默认是技能内置的 `v0.1.0`。升级技能后如果内置版本变化，会自动下载新版本，旧版本缓存保留。
+- `R2M_VERSION`：选择 Release 版本，默认是技能内置的 `v0.2.0`。升级技能后如果内置版本变化，会自动下载新版本，旧版本缓存保留。
 - `R2M_RELEASE_BASE_URL`：镜像或代理地址，默认 `https://github.com/unfallenwill/repository-to-memory/releases/download`。
 - `R2M_NO_DOWNLOAD=1`：禁止下载；缓存缺失时直接报错。离线环境可以先在联网机器上运行 `scripts/install.sh`，把缓存目录复制到目标机器，再设置 `R2M_CACHE_DIR` 指向它。
 - 下载的资产必须通过 `checksums.txt` 的 SHA-256 校验才会被执行。校验失败、平台不支持或网络失败都会报错并停止，不会退回源码编译。
@@ -132,6 +132,14 @@ git clone https://github.com/unfallenwill/repository-to-memory.git .claude/skill
 3. 会话把结果写入 `entries.json`；
 4. `r2m apply` 校验并原子写入记忆、索引、rules 和基线；
 5. 会话报告条目数、写入数、自动改名、自动待复核、未触及记忆数和基线变化。
+
+写完 `entries.json` 后可以先试运行：
+
+```bash
+r2m apply --dry-run
+```
+
+它执行与 `apply` 相同的校验（含受管路径的符号链接检查），报告将写入多少文件，但不写文件、不推进基线。存在未完成的提交时会拒绝运行；先执行 `r2m recover` 或正常 `apply` 完成恢复，再重新运行 `r2m plan`。
 
 ## 工具会在目标仓库写什么
 

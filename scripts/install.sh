@@ -6,7 +6,7 @@
 # 版本默认取 R2M_VERSION，再退回脚本内嵌的 DEFAULT_VERSION。
 set -eu
 
-DEFAULT_VERSION="v0.1.0"
+DEFAULT_VERSION="v0.2.0"
 REPO="unfallenwill/repository-to-memory"
 DEFAULT_RELEASE_BASE_URL="https://github.com/$REPO/releases/download"
 
