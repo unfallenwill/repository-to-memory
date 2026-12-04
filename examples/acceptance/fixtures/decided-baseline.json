@@ -1,0 +1,136 @@
+{
+  "schema": 1,
+  "entries": [
+    {
+      "action": "create",
+      "ref": "n1",
+      "slug": "notify-after-commit",
+      "title": "通知必须在结果提交之后发送",
+      "scope": {
+        "paths": [
+          "src/pipeline.py",
+          "src/notify.py"
+        ],
+        "symbols": [
+          "run",
+          "send"
+        ]
+      },
+      "decision": "结果提交（store.commit）完成后才发送通知，顺序不可调换。",
+      "rationale": {
+        "kind": "recorded",
+        "text": "消费者收到通知后会立刻按 job_id 读取结果；通知先于提交时读不到结果。",
+        "quote": "通知若先于 commit 发出，消费者会读不到结果（get 返回 None），把上游任务误判为失败并触发重跑。",
+        "basis": [
+          "commit",
+          "doc"
+        ]
+      },
+      "consequence": "把通知移到提交之前，消费者可能读不到结果，把上游任务误判为失败并重跑。",
+      "evidence": [
+        {
+          "kind": "commit",
+          "ref": "091fdda9e4f4173a36ffc9c842500b2ba7ea5f37",
+          "note": "fix(pipeline): 通知改到结果提交之后发送"
+        },
+        {
+          "kind": "test",
+          "path": "tests/test_pipeline.py",
+          "symbol": "test_notify_after_commit",
+          "note": "断言通知发生时结果已在存储中"
+        },
+        {
+          "kind": "file",
+          "path": "src/pipeline.py",
+          "lines": "14-17",
+          "note": "run() 中 commit 与 notify 的顺序"
+        },
+        {
+          "kind": "doc",
+          "path": "docs/adr/0001-notify-after-commit.md",
+          "note": "ADR 0001 记录了顺序约束与理由"
+        }
+      ]
+    },
+    {
+      "action": "create",
+      "ref": "n2",
+      "slug": "persist-attempt-id",
+      "title": "重试前先持久化 attempt_id",
+      "scope": {
+        "paths": [
+          "src/retry.py",
+          "src/store.py"
+        ],
+        "symbols": [
+          "run_with_retry"
+        ]
+      },
+      "decision": "run_with_retry() 在每次尝试前把 attempt_id 写入 store，再提交任务结果。",
+      "rationale": {
+        "kind": "recorded",
+        "text": "重试若不记录 attempt_id，同一个 job 被重复执行时下游会看到两次副作用。",
+        "quote": "重试若不记录 attempt_id，同一个 job 被重复执行时下游会看到两次副作用。",
+        "basis": [
+          "commit"
+        ]
+      },
+      "consequence": "去掉 attempt_id 的持久化后，重复执行会让下游看到两次副作用。",
+      "evidence": [
+        {
+          "kind": "commit",
+          "ref": "e7660e7eaa47a9b9c5ec3872a1c5cdfe2fc0e9af",
+          "note": "feat(retry): 重试前先持久化 attempt_id"
+        },
+        {
+          "kind": "test",
+          "path": "tests/test_retry.py",
+          "symbol": "test_attempt_id_persisted_before_each_attempt",
+          "note": "断言每次尝试前已记录 attempt_id"
+        },
+        {
+          "kind": "file",
+          "path": "src/retry.py",
+          "lines": "4-13",
+          "note": "run_with_retry() 的尝试循环"
+        },
+        {
+          "kind": "file",
+          "path": "src/store.py",
+          "lines": "10-14",
+          "note": "Store.commit() 持久化入口"
+        }
+      ]
+    },
+    {
+      "action": "create",
+      "ref": "n3",
+      "slug": "batcher-flush-before-ack",
+      "title": "批量写入器先 flush 再 ack",
+      "scope": {
+        "paths": [
+          "src/batcher.py"
+        ],
+        "symbols": [
+          "Batcher.finish",
+          "Batcher.flush",
+          "Batcher.ack"
+        ]
+      },
+      "decision": "Batcher.finish() 先 flush() 落盘全部待写结果，再 ack() 确认。",
+      "rationale": {
+        "kind": "inferred",
+        "text": "可能是因为必须先保证结果持久化，确认才能安全地发给上游消费者。"
+      },
+      "consequence": "若改成先 ack() 再 flush()，确认可能在结果落盘前到达消费者。",
+      "evidence": [
+        {
+          "kind": "file",
+          "path": "src/batcher.py",
+          "lines": "14-16",
+          "note": "finish() 中 flush 与 ack 的先后顺序"
+        }
+      ]
+    }
+  ]
+}

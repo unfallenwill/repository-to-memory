@@ -1,0 +1,5 @@
+/target
+/bin
+/evals/workspace/
+/.claude/
+__pycache__/

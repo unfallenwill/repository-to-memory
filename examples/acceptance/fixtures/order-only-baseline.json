@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "entries": [
+    {
+      "action": "create",
+      "ref": "n1",
+      "slug": "commit-before-notify",
+      "title": "结果提交后才能发送通知",
+      "scope": {
+        "paths": [
+          "src/pipeline.py",
+          "src/notify.py"
+        ],
+        "symbols": [
+          "run",
+          "send"
+        ]
+      },
+      "decision": "Pipeline.run() 先调用 store.commit()，再调用 notifier.send()。",
+      "rationale": {
+        "kind": "inferred",
+        "text": "可能是因为消费者收到通知后会立即读取结果，先提交能保证结果已可见。"
+      },
+      "consequence": "把 notify.send() 移到 store.commit() 之前，消费者可能读不到结果。",
+      "evidence": [
+        {
+          "kind": "file",
+          "path": "src/pipeline.py",
+          "lines": "14-17",
+          "note": "run() 中 commit 与 notify 的先后顺序"
+        }
+      ]
+    }
+  ]
+}

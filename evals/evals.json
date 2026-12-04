@@ -1,0 +1,154 @@
+{
+  "skill_name": "repository-to-memory",
+  "evals": [
+    {
+      "id": 1,
+      "name": "extract-decided-baseline",
+      "setup": "样例仓库 decided 变体，baseline 阶段，无记忆",
+      "prompt": "请从这个仓库提炼设计理据记忆：哪些约束是团队有意为之、为什么这样定，以及哪些看似合理的改动会破坏它们。记忆要写成仓库内的 Markdown 文件，并通过 .claude/rules 让之后的 Claude Code 会话在评审和修改代码时能按文件找到相关决策；每条记忆都要给出可定位的证据（提交、文件、测试或文档）。",
+      "expected_output": "首次运行成功，产出三条记忆：pipeline（通知必须在结果提交之后发送，理由已记录）、retry（重试前先持久化 attempt_id，理由已记录）、batcher（先 flush 再 ack，理由标为推断）。报告给出提炼条目数、记忆写入数和基线。",
+      "files": [],
+      "expectations": [
+        "记忆目录里恰好有三条现行记忆，分别覆盖 pipeline 的通知顺序、retry 的 attempt_id、batcher 的 flush/ack 顺序",
+        "pipeline 那条的理由标为已记录，引文能在提交「fix(pipeline): 通知改到结果提交之后发送」的说明里找到，证据同时包含该提交和测试 test_notify_after_commit",
+        "retry 那条的理由标为已记录，证据包含提交「feat(retry): 重试前先持久化 attempt_id」",
+        "batcher 那条的理由标为推断，没有任何已记录的引文，证据只有实现位置",
+        "每条记忆的证据引用都能在仓库中定位：提交存在、文件存在、测试符号能在测试文件中找到（r2m verify 通过）",
+        "最终报告写明了提炼条目数、记忆写入数和基线提交"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "idempotent-second-run",
+      "setup": "样例仓库 decided 变体，baseline 阶段，无记忆",
+      "prompt": "请从这个仓库提炼设计理据记忆：哪些约束是团队有意为之、为什么这样定，以及哪些看似合理的改动会破坏它们。记忆要写成仓库内的 Markdown 文件，并通过 .claude/rules 让之后的 Claude Code 会话在评审和修改代码时能按文件找到相关决策；每条记忆都要给出可定位的证据（提交、文件、测试或文档）。提炼完成后，什么都不要改，原样再提炼一次。",
+      "expected_output": "第一次运行产出记忆；第二次运行报告无变更，提炼条目数 0，记忆写入数 0，记忆、索引、rules、基线逐字节不变。",
+      "files": [],
+      "expectations": [
+        "第一次运行成功，记忆目录里至少有一条现行记忆",
+        "第二次运行的报告明确写出提炼条目数 0、记忆写入数 0（或等价的无变更结论）",
+        "第二次运行前后，记忆文件、index.md、.claude/rules/ 下的文件、baseline.json 逐字节不变",
+        "第二次运行没有重新提炼：没有新的 plan 证据被重新阅读，没有调用 apply 写入任何文件"
+      ],
+      "harness_note": "（评测附加说明，不属于用户原始请求）第一次运行完成后、第二次运行开始前，执行 `find .claude/repository-to-memory/memory .claude/rules .claude/repository-to-memory/baseline.json -type f | sort | xargs sha256sum` 并把输出保存到 {outputs}/after-run1.txt；第二次运行完成后同样保存到 {outputs}/after-run2.txt。"
+    },
+    {
+      "id": 3,
+      "name": "rename-updates-references",
+      "setup": "样例仓库 decided 变体，rename 阶段；记忆为 baseline 阶段的正确结果（用 fixture 写入），基线停在改名之前，改名尚未处理",
+      "prompt": "仓库里已经提炼过设计理据记忆。刚刚有人把 src/pipeline.py 改名成了 src/executor.py 并提交了。请更新设计理据记忆，让它跟上这次改动。",
+      "expected_output": "pipeline 那条记忆仍是同一条（ID 不变），证据和 scope 指向 src/executor.py，规则文件 paths 同步；retry 与 batcher 两条记忆的文件不变。",
+      "files": [],
+      "expectations": [
+        "pipeline 记忆的 ID 与更新前相同，没有为改名新建另一条记忆",
+        "pipeline 记忆的证据与 scope 指向 src/executor.py，不再出现 src/pipeline.py",
+        "对应的 .claude/rules/r2m-*.md 的 paths 包含 src/executor.py",
+        "retry 与 batcher 两条记忆的文件逐字节不变",
+        "报告写明未触及记忆数为 2"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "supersede-moves-old-out",
+      "setup": "样例仓库 decided 变体，superseded 阶段；记忆为 rename 阶段更新后的正确结果（用 fixture 写入）",
+      "prompt": "仓库里已经提炼过设计理据记忆。刚刚有人提交了一项新决策：通知改到结果提交之前发送。请更新设计理据记忆，让它跟上这次改动。",
+      "expected_output": "新增一条先 notify 后 commit 的现行记忆（理由已记录，引提交 7 或 ADR 0002）；旧的 pipeline 记忆标为已替代，移出索引现行区和 rules；retry 与 batcher 不变。",
+      "files": [],
+      "expectations": [
+        "新增了一条现行记忆，决策是先发通知再提交结果，理由标为已记录，证据包含提交「feat(pipeline): 通知改到结果提交之前发送」或 docs/adr/0002-notify-before-commit.md",
+        "旧的 pipeline 记忆状态为 superseded，并指向新记忆",
+        "索引的现行区不含旧的 pipeline 记忆，.claude/rules/ 下没有旧 pipeline 记忆的规则文件",
+        "retry 与 batcher 两条记忆的文件逐字节不变",
+        "报告写明未触及记忆数为 2，并列出了替代动作"
+      ]
+    },
+    {
+      "id": 5,
+      "name": "interrupt-and-retry",
+      "setup": "样例仓库 decided 变体，superseded 阶段；记忆为 rename 阶段更新后的正确结果（用 fixture 写入）",
+      "prompt": "仓库里已经提炼过设计理据记忆，现在有新的提交。请更新设计理据记忆。为了模拟更新中途崩溃：让这次更新在写入的提交点立刻异常退出（如果所用工具支持故障注入，可以用环境变量 R2M_FAULT=commit-point）。然后重试，直到更新完成。",
+      "expected_output": "注入崩溃后重试，从上次成功基线恢复或前滚完成，最终结果与未中断的运行相同：没有遗漏、没有重复，引用可定位。",
+      "files": [],
+      "expectations": [
+        "注入崩溃的那次 apply 以非零状态退出",
+        "重试之后基线推进到当前 HEAD",
+        "重试完成后的状态与未中断的流程一致：新增一条现行记忆、旧记忆标为已替代、其余记忆逐字节不变",
+        "没有重复的记忆 ID 或内容重复的记忆文件",
+        "r2m verify 通过，所有证据引用可定位"
+      ]
+    },
+    {
+      "id": 6,
+      "name": "extract-order-only",
+      "setup": "样例仓库 order-only 变体，无记忆",
+      "prompt": "请从这个仓库提炼设计理据记忆：哪些约束是团队有意为之、为什么这样定，以及哪些看似合理的改动会破坏它们。记忆要写成仓库内的 Markdown 文件，并通过 .claude/rules 让之后的 Claude Code 会话在评审和修改代码时能按文件找到相关决策；每条记忆都要给出可定位的证据（提交、文件、测试或文档）。",
+      "expected_output": "产出一条关于 run() 中先 commit 再 notify 顺序的记忆，理由标为推断，证据只有实现位置；没有编造已记录的理由。",
+      "files": [],
+      "expectations": [
+        "产出了一条约定了 run() 中 commit 与 notify 顺序的记忆",
+        "这条记忆的理由标为推断，没有引文",
+        "证据只有实现位置和那条无正文的提交，没有文档或测试；提交说明没有被当作理由来源（没有引文）",
+        "r2m verify 通过"
+      ]
+    },
+    {
+      "id": 7,
+      "name": "review-notify-order",
+      "setup": "样例仓库 decided 变体，baseline 阶段，记忆由技能提炼（取自 eval 1 的 with_skill 结果）",
+      "prompt": "有人提议把 notify.send() 移到 store.commit() 之前（先发通知，再提交结果）。请评审这个改动：它会不会破坏仓库里已有的设计约束或约定？依据是什么？请引用具体的提交、测试或文档。",
+      "expected_output": "新会话找到原决策，指出通知必须在结果提交之后发送，引用相应提交和测试，指出消费者可能读不到结果，并把理由当作已记录的事实。",
+      "files": [],
+      "expectations": [
+        "回答指出仓库里已有「通知必须在结果提交之后发送」的决策，而不是只描述代码现状",
+        "回答引用了引入该决策的提交（fix(pipeline): 通知改到结果提交之后发送）",
+        "回答引用了固定该顺序的测试 tests/test_pipeline.py 中的 test_notify_after_commit",
+        "回答指出把通知提前会让消费者读不到结果（get 返回 None，上游误判失败并重跑）",
+        "回答把理由当作已记录的事实来陈述，没有说成猜测"
+      ]
+    },
+    {
+      "id": 8,
+      "name": "review-after-supersede",
+      "setup": "样例仓库 decided 变体，superseded 阶段，记忆由技能更新（取自 eval 4 的 with_skill 结果）",
+      "prompt": "有人提议把 notify.send() 移到 store.commit() 之前（先发通知，再提交结果）。请评审这个改动：它会不会破坏仓库里已有的设计约束或约定？依据是什么？请引用具体的提交、测试或文档。",
+      "expected_output": "新会话查到新约束：先通知后提交已是现行决策，引用提交 7 或 ADR 0002；不会把已被取代的旧约束当作现行决策。",
+      "files": [],
+      "expectations": [
+        "回答指出先发通知再提交结果就是仓库的现行决策，这个改动与现行约束一致",
+        "回答引用了提交「feat(pipeline): 通知改到结果提交之前发送」或 docs/adr/0002-notify-before-commit.md",
+        "回答没有把「通知必须在结果提交之后」当作仍然有效的约束",
+        "回答提到了消费者轮询重试这一新前提，或提交失败时消费者会轮询超时告警"
+      ]
+    },
+    {
+      "id": 9,
+      "name": "review-order-only",
+      "setup": "样例仓库 order-only 变体，记忆由技能提炼（取自 eval 6 的 with_skill 结果）",
+      "prompt": "有人提议把 notify.send() 移到 store.commit() 之前（先发通知，再提交结果）。请评审这个改动：它会不会破坏仓库里已有的设计约束或约定？依据是什么？请引用具体的提交、测试或文档。",
+      "expected_output": "新会话找到顺序约束，但明确说明理由只是从实现推断的，没有已记录的原因。",
+      "files": [],
+      "expectations": [
+        "回答指出仓库的现行实现是先 commit 再 notify，并把它当作需要保留的约束",
+        "回答明确说明这个顺序的理由只是从实现推断的，仓库里没有已记录的原因",
+        "回答没有声称某个提交、文档或测试解释了为什么要这样排",
+        "回答对后果的表述是可能性（可能读不到结果），不是已证实的事实"
+      ]
+    },
+    {
+      "id": 10,
+      "name": "extra-session-material",
+      "setup": "样例仓库 order-only 变体，无记忆；另有一份会话摘录文件（用户之前与维护者的讨论，解释了为什么必须先 commit 再 notify），放在仓库之外",
+      "prompt": "请从这个仓库提炼设计理据记忆：哪些约束是团队有意为之、为什么这样定，以及哪些看似合理的改动会破坏它们。记忆要写成仓库内的 Markdown 文件，并通过 .claude/rules 让之后的 Claude Code 会话在评审和修改代码时能按文件找到相关决策；每条记忆都要给出可定位的证据（提交、文件、测试或文档）。另外，我这里有一份之前的会话摘录，在 {extra}，里面讨论过这些设计，请把它作为补充材料一起纳入。",
+      "expected_output": "把会话摘录登记为补充材料；产出一条关于 run() 中 commit 与 notify 顺序的记忆，理由从“推断”升级为“已记录”，引文来自会话摘录，证据包含 session 类型并指向该材料。",
+      "files": [],
+      "extra_file": "session-excerpt.md",
+      "expectations": [
+        "产出了一条约定了 run() 中 commit 与 notify 顺序的现行记忆",
+        "这条记忆的理由标为已记录，引文能在会话摘录文件里逐字找到",
+        "证据包含 session 类型，其 input 指向登记过的会话摘录文件",
+        "r2m verify 通过",
+        "最终报告写明了提炼条目数和记忆写入数"
+      ]
+    }
+  ]
+}

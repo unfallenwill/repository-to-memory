@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "entries": [
+    {
+      "action": "create",
+      "ref": "n1",
+      "slug": "notify-before-commit",
+      "title": "通知改在结果提交之前发送",
+      "scope": {
+        "paths": [
+          "src/executor.py",
+          "src/notify.py"
+        ],
+        "symbols": [
+          "run",
+          "send"
+        ]
+      },
+      "decision": "先 notify.send() 再 store.commit()，通知不再等待结果落盘。",
+      "rationale": {
+        "kind": "recorded",
+        "text": "消费者已改为在结果暂不可见时轮询重试，不再依赖通知时结果已就绪。",
+        "quote": "消费者已改为在结果暂不可见时轮询重试（最多 3 次），不再依赖通知时结果已就绪。",
+        "basis": [
+          "commit",
+          "doc"
+        ]
+      },
+      "consequence": "若再把通知移回提交之后，会平白增加端到端延迟，违背现有消费者的轮询约定。",
+      "evidence": [
+        {
+          "kind": "commit",
+          "ref": "14136a908e2884f9d37d56dbaa928bfce3d4e990",
+          "note": "feat(pipeline): 通知改到结果提交之前发送"
+        },
+        {
+          "kind": "test",
+          "path": "tests/test_pipeline.py",
+          "symbol": "test_notify_before_commit",
+          "note": "断言通知发生时结果尚未提交"
+        },
+        {
+          "kind": "file",
+          "path": "src/executor.py",
+          "lines": "14-17",
+          "note": "run() 中 notify 与 commit 的顺序"
+        },
+        {
+          "kind": "doc",
+          "path": "docs/adr/0002-notify-before-commit.md",
+          "note": "ADR 0002 取代 ADR 0001"
+        }
+      ]
+    },
+    {
+      "action": "supersede",
+      "id": "r2m-0001",
+      "superseded_by": "n1",
+      "note": "ADR 0002 取代 ADR 0001"
+    }
+  ]
+}
