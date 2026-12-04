@@ -130,10 +130,14 @@ macOS 分别在 Intel / Apple Silicon 上验证对应资产。
 
 ## 8. 当前状态
 
+`v0.1.0` 已于 2026-12-04 发布：https://github.com/unfallenwill/repository-to-memory/releases/tag/v0.1.0
+
 | 项 | 状态 |
 |---|---|
-| Linux x86_64 musl 构建配方（Docker 复现） | 已在本地验证 |
-| 其余 4 个平台构建 | 待 `workflow_dispatch` 或首次 tag 发布验证 |
+| Release workflow 构建矩阵（5 平台） | 全部通过 |
+| Linux x86_64 资产实际运行 | `r2m 0.1.0`，static-pie，`ldd` 报告 statically linked |
+| 发布资产校验 | 5 个资产 + `checksums.txt`，`sha256sum -c` 全部 OK |
+| 真实网络自动下载 | 已验证：空缓存首次下载并校验，第二次命中缓存且无输出 |
 | `scripts/test-distribution.sh` | 本地 6 项全部通过 |
 | 现有测试 | `cargo test` 39 个通过；验收脚本 87 项通过 |
-| 推送 tag / 创建 Release | **待维护者授权** |
+| 推送 tag / 创建 Release | 已完成 `v0.1.0` |
